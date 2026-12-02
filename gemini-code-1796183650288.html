@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Code & Core - Phòng Thi Ảo (Exam Mode)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Thư viện KaTeX hiển thị công thức Toán/Lý/Hóa siêu nhẹ trên Mobile -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+</head>
+<body class="bg-[#0F172A] text-slate-100 font-sans antialiased flex justify-center">
+
+  <!-- Khung giả lập màn hình điện thoại -->
+  <div class="w-full max-w-[430px] min-h-screen bg-[#0F172A] border-x border-slate-800 flex flex-col relative pb-24">
+
+    <!-- 1. HEADER PHÒNG THI (Ẩn thanh điều hướng ngoài để chống xao nhãng) -->
+    <header class="flex items-center justify-between px-4 py-3 bg-slate-900/95 backdrop-blur sticky top-0 z-20 border-b border-slate-800">
+      <button onclick="toggleQuestionSheet()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+        <span>▦</span> <span id="progress-badge">0/4</span>
+      </button>
+
+      <!-- Đồng hồ đếm ngược -->
+      <div id="timer-box" class="px-3 py-1 rounded-full bg-[#38BDF8]/10 border border-[#38BDF8]/40 text-[#38BDF8] font-mono text-sm font-bold">
+        ⏱ 15:00
+      </div>
+
+      <button id="submit-btn" onclick="submitExam(false)" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition">
+        Nộp bài
+      </button>
+    </header>
+
+    <!-- CẢNH BÁO CHUYỂN TAB (ANTI-CHEAT) -->
+    <div id="cheat-banner" class="hidden bg-red-500/20 border-b border-red-500/40 px-4 py-2 text-xs text-red-300 flex items-center justify-between">
+      <span>⚠️ Cảnh báo: Phát hiện rời khỏi phòng thi (<strong id="tab-count">0</strong> lần)!</span>
+      <button onclick="document.getElementById('cheat-banner').classList.add('hidden')" class="text-red-200 font-bold">✕</button>
+    </div>
+
+    <!-- KẾT QUẢ SAU KHI NỘP BÀI -->
+    <div id="result-summary" class="hidden m-4 p-4 rounded-2xl bg-slate-900 border border-emerald-500/40 text-center space-y-2">
+      <p class="text-xs text-slate-400 uppercase tracking-wider">Kết quả bài thi</p>
+      <p id="final-score" class="text-3xl font-black text-emerald-400">0.0 / 10</p>
+      <p id="result-meta" class="text-xs text-slate-300"></p>
+    </div>
+
+    <!-- 2. KHU VỰC HIỂN THỊ CÂU HỎI -->
+    <main id="question-container" class="p-4 flex-1 space-y-4">
+      <!-- Nội dung câu hỏi được render động bằng JS -->
+    </main>
+
+    <!-- 3. THANH ĐIỀU HƯỚNG CÂU HỎI DƯỚI CÙNG -->
+    <footer class="fixed bottom-0 w-full max-w-[430px] bg-slate-900/95 backdrop-blur border-t border-slate-800 p-3 flex justify-between items-center z-20">
+      <button id="prev-btn" onclick="changeQuestion(-1)" class="px-4 py-2.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300 disabled:opacity-40">
+        ← Câu trước
+      </button>
+      <span id="question-indicator" class="text-xs font-bold text-slate-400">Câu 1 / 4</span>
+      <button id="next-btn" onclick="changeQuestion(1)" class="px-4 py-2.5 rounded-xl bg-[#38BDF8] text-xs font-bold text-slate-950 disabled:opacity-40">
+        Câu sau →
+      </button>
+    </footer>
+
+    <!-- MODAL BẢNG DANH SÁCH CÂU HỎI (QUICK JUMP) -->
+    <div id="question-sheet" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-30 flex items-end justify-center">
+      <div class="w-full max-w-[430px] bg-slate-900 border-t border-slate-700 rounded-t-2xl p-5 space-y-4">
+        <div class="flex justify-between items-center">
+          <h3 class="text-sm font-bold text-white">Danh sách câu hỏi</h3>
+          <button onclick="toggleQuestionSheet()" class="text-slate-400 hover:text-white text-sm">✕ Đóng</button>
+        </div>
+        <div id="sheet-grid" class="grid grid-cols-5 gap-2.5"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // Dữ liệu đề mẫu (Khớp cấu trúc bảng `questions` trên Supabase)
+    const examQuestions = [
+      {
+        id: "q1",
+        content: "Tìm giá trị cực tiểu của hàm số $y = x^3 - 3x + 2$ trên tập số thực $\\mathbb{R}$.",
+        options: { A: "$y_{CT} = 4$", B: "$y_{CT} = 0$", C: "$y_{CT} = -2$", D: "$y_{CT} = 1$" },
+        correct_option: "B",
+        explanation: "Ta có $y' = 3x^2 - 3 = 0 \\Leftrightarrow x = \\pm 1$. Lập bảng biến thiên ta được $y_{CT} = y(1) = 0$."
+      },
+      {
+        id: "q2",
+        content: "Trong Python, đoạn mã sau in ra kết quả gì?\n```python\na = [2, 4, 6]\nprint(sum(a) // len(a))\n```",
+        options: { A: "4.0", B: "4", C: "12", D: "3" },
+        correct_option: "B",
+        explanation: "Hàm `sum(a)` bằng 12, `len(a)` bằng 3. Phép chia lấy nguyên `//` cho kết quả số nguyên `4`."
+      },
+      {
+        id: "q3",
+        content: "Một vật dao động điều hòa với phương trình $x = 5\\cos(2\\pi t + \\frac{\\pi}{3})$ (cm). Tần số góc của dao động là:",
+        options: { A: "$5\\text{ rad/s}$", B: "$\\frac{\\pi}{3}\\text{ rad/s}$", C: "$2\\pi\\text{ rad/s}$", D: "$1\\text{ Hz}$" },
+        correct_option: "C",
+        explanation: "So sánh với phương trình chuẩn $x = A\\cos(\\omega t + \\varphi)$, ta có tần số góc $\\omega = 2\\pi\\text{ rad/s}$."
+      },
+      {
+        id: "q4",
+        content: "Nghiệm của phương trình $\\log_2(x - 1) = 3$ là:",
+        options: { A: "$x = 7$", B: "$x = 9$", C: "$x = 10$", D: "$x = 8$" },
+        correct_option: "B",
+        explanation: "Điều kiện $x > 1$. Phương trình tương đương $x - 1 = 2^3 = 8 \\Leftrightarrow x = 9$."
+      }
+    ];
+
+    let currentIndex = 0;
+    let userAnswers = {}; // Lưu dạng { q1: "B" } khớp cột user_answers (JSONB)
+    let isSubmitted = false;
+    let timeRemainingSec = 15 * 60;
+    let tabSwitchCount = 0;
+
+    // 1. Đếm ngược thời gian thực
+    const timerInterval = setInterval(() => {
+      if (isSubmitted) return clearInterval(timerInterval);
+      timeRemainingSec--;
+      const mins = String(Math.floor(timeRemainingSec / 60)).padStart(2, '0');
+      const secs = String(timeRemainingSec % 60).padStart(2, '0');
+      const timerEl = document.getElementById('timer-box');
+      timerEl.textContent = `⏱ ${mins}:${secs}`;
+
+      if (timeRemainingSec <= 60) {
+        timerEl.className = "px-3 py-1 rounded-full bg-red-500/20 border border-red-500 text-red-400 font-mono text-sm font-bold animate-pulse";
+      }
+      if (timeRemainingSec <= 0) {
+        clearInterval(timerInterval);
+        submitExam(true);
+      }
+    }, 1000);
+
+    // 2. Chống gian lận chuyển Tab / thoát ứng dụng trên điện thoại
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && !isSubmitted) {
+        tabSwitchCount++;
+        document.getElementById('tab-count').textContent = tabSwitchCount;
+        document.getElementById('cheat-banner').classList.remove('hidden');
+      }
+    });
+
+    // 3. Render câu hỏi hiện tại
+    function renderCurrentQuestion() {
+      const q = examQuestions[currentIndex];
+      const container = document.getElementById('question-container');
+      const selected = userAnswers[q.id];
+
+      // Format khối code nếu có trong đề bài
+      const formattedContent = q.content.replace(/```python([\s\S]*?)```/g,
+        '<pre class="mt-2 p-3 rounded-xl bg-slate-950 text-[#38BDF8] font-mono text-xs border border-slate-800 overflow-x-auto">$1</pre>'
+      );
+
+      let optionsHtml = ['A', 'B', 'C', 'D'].map(optKey => {
+        let cardStyle = "bg-slate-900 border-slate-800 text-slate-200 hover:border-slate-600";
+        let badgeHtml = "";
+
+        if (!isSubmitted) {
+          if (selected === optKey) {
+            cardStyle = "bg-[#38BDF8]/15 border-[#38BDF8] text-white font-semibold";
+          }
+        } else {
+          if (optKey === q.correct_option) {
+            cardStyle = "bg-emerald-500/20 border-emerald-500 text-emerald-300 font-semibold";
+            badgeHtml = `<span class="text-xs font-bold text-emerald-400">✓ Đúng</span>`;
+          } else if (selected === optKey && selected !== q.correct_option) {
+            cardStyle = "bg-red-500/20 border-red-500 text-red-300";
+            badgeHtml = `<span class="text-xs font-bold text-red-400">✕ Bạn chọn</span>`;
+          }
+        }
+
+        return `
+          <button onclick="selectOption('${q.id}', '${optKey}')" ${isSubmitted ? 'disabled' : ''}
+            class="w-full text-left p-4 rounded-2xl border ${cardStyle} flex items-center justify-between gap-3 transition active:scale-[0.99]">
+            <div class="flex items-center gap-3">
+              <span class="w-7 h-7 rounded-lg bg-slate-800 flex items-center justify-center text-xs font-bold shrink-0">${optKey}</span>
+              <span class="text-sm leading-snug">${q.options[optKey]}</span>
+            </div>
+            ${badgeHtml}
+          </button>
+        `;
+      }).join('');
+
+      let explanationHtml = isSubmitted ? `
+        <div class="p-4 rounded-2xl bg-slate-900/90 border border-[#38BDF8]/30 space-y-1.5">
+          <p class="text-xs font-bold text-[#38BDF8]">💡 Lời giải chi tiết:</p>
+          <p class="text-xs text-slate-300 leading-relaxed">${q.explanation}</p>
+        </div>
+      ` : '';
+
+      container.innerHTML = `
+        <div class="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+          <span class="text-xs font-bold text-[#38BDF8] uppercase">Câu ${currentIndex + 1}</span>
+          <div class="text-sm text-white leading-relaxed whitespace-pre-line">${formattedContent}</div>
+        </div>
+        <div class="space-y-2.5">${optionsHtml}</div>
+        ${explanationHtml}
+      `;
+
+      // Cập nhật thanh điều hướng
+      document.getElementById('question-indicator').textContent = `Câu ${currentIndex + 1} / ${examQuestions.length}`;
+      document.getElementById('progress-badge').textContent = `${Object.keys(userAnswers).length}/${examQuestions.length}`;
+      document.getElementById('prev-btn').disabled = currentIndex === 0;
+      document.getElementById('next-btn').disabled = currentIndex === examQuestions.length - 1;
+
+      // Render công thức KaTeX
+      if (window.renderMathInElement) {
+        renderMathInElement(container, {
+          delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "$", right: "$", display: false }
+          ]
+        });
+      }
+    }
+
+    function selectOption(questionId, optKey) {
+      if (isSubmitted) return;
+      userAnswers[questionId] = optKey;
+      renderCurrentQuestion();
+    }
+
+    function changeQuestion(delta) {
+      const next = currentIndex + delta;
+      if (next >= 0 && next < examQuestions.length) {
+        currentIndex = next;
+        renderCurrentQuestion();
+      }
+    }
+
+    function toggleQuestionSheet() {
+      const sheet = document.getElementById('question-sheet');
+      sheet.classList.toggle('hidden');
+      if (!sheet.classList.contains('hidden')) {
+        document.getElementById('sheet-grid').innerHTML = examQuestions.map((q, idx) => {
+          const answered = !!userAnswers[q.id];
+          return `
+            <button onclick="currentIndex=${idx}; renderCurrentQuestion(); toggleQuestionSheet();"
+              class="py-2.5 rounded-xl text-xs font-bold border ${answered ? 'bg-[#38BDF8] text-slate-950 border-[#38BDF8]' : 'bg-slate-800 text-slate-300 border-slate-700'}">
+              ${idx + 1}
+            </button>
+          `;
+        }).join('');
+      }
+    }
+
+    function submitExam(isAutoTimeout) {
+      if (isSubmitted) return;
+      if (!isAutoTimeout && !confirm("Bạn chắc chắn muốn nộp bài chứ?")) return;
+
+      isSubmitted = true;
+      clearInterval(timerInterval);
+      document.getElementById('submit-btn').classList.add('hidden');
+
+      let correctCount = 0;
+      examQuestions.forEach(q => {
+        if (userAnswers[q.id] === q.correct_option) correctCount++;
+      });
+
+      const score = ((correctCount / examQuestions.length) * 10).toFixed(2);
+      const timeSpentSec = (15 * 60) - timeRemainingSec;
+
+      document.getElementById('result-summary').classList.remove('hidden');
+      document.getElementById('final-score').textContent = `${score} / 10`;
+      document.getElementById('result-meta').textContent =
+        `Đúng ${correctCount}/${examQuestions.length} câu • Thời gian: ${Math.floor(timeSpentSec/60)}p ${timeSpentSec%60}s • Chuyển tab: ${tabSwitchCount} lần`;
+
+      // Payload chuẩn sẵn sàng insert vào bảng `exam_attempts` của Supabase
+      console.log("Payload lưu Supabase (exam_attempts):", {
+        score: Number(score),
+        user_answers: userAnswers,
+        time_spent_sec: timeSpentSec,
+        tab_switch_count: tabSwitchCount
+      });
+
+      renderCurrentQuestion();
+    }
+
+    // Khởi chạy lần đầu
+    window.addEventListener('DOMContentLoaded', renderCurrentQuestion);
+  </script>
+</body>
+</html>
